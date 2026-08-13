@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Domo embed probe</title>
+<style>
+  :root{--bg:#fff;--fg:#12263a;--mut:#5b6b7c;--line:#d6dee6;--head:#f2f5f8;--ok:#137a3f;--bad:#b3261e;--warn:#8a5a00}
+  @media (prefers-color-scheme:dark){:root{--bg:#12181f;--fg:#e6edf3;--mut:#9bacbd;--line:#2b3743;--head:#1a222b;--ok:#4ec97f;--bad:#ff8d80;--warn:#e5b567}}
+  *{box-sizing:border-box}
+  body{margin:0;padding:20px;background:var(--bg);color:var(--fg);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:1100px;margin:0 auto}
+  h1{font-size:19px;margin:0 0 2px}
+  .sub{color:var(--mut);margin:0 0 18px}
+  .panel{border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:16px}
+  .panel h2{font-size:14px;margin:0 0 8px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
+  label{display:block;font-size:12px;color:var(--mut);margin-bottom:4px}
+  input[type=url]{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);font:13px ui-monospace,Menlo,monospace}
+  button{margin-top:8px;padding:8px 14px;border:1px solid var(--line);border-radius:6px;background:var(--head);color:var(--fg);font-size:13px;cursor:pointer}
+  iframe{width:100%;height:420px;border:1px solid var(--line);border-radius:6px;background:var(--head)}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{border:1px solid var(--line);padding:5px 7px;text-align:left;vertical-align:top}
+  th{background:var(--head);font-weight:600}
+  td.s2{color:var(--ok);font-weight:600}td.s4{color:var(--bad);font-weight:600}
+  code{font:12px ui-monospace,Menlo,monospace;word-break:break-all}
+  .kv{display:grid;grid-template-columns:180px 1fr;gap:4px 10px;font-size:13px}
+  .kv dt{color:var(--mut)}.kv dd{margin:0}
+  .note{color:var(--warn)}
+  .scroll{overflow-x:auto}
+  ol{margin:0;padding-left:20px}li{margin-bottom:4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Domo embed probe</h1>
+  <p class="sub">Loads a Domo embed on a third-party origin and reports what the custom app inside it is
+  allowed to do. Built for Domo Support case 05942140 — custom app AppDB calls returning 403 through an
+  App Studio page embed.</p>
+
+  <div class="panel">
+    <h2>1 · Embed URL</h2>
+    <label for="u">Paste a Domo embed URL (public card, public page, or App Studio page). Also accepted as <code>?embed=</code> in this page's URL.</label>
+    <input id="u" type="url" placeholder="https://public.domo.com/cards/XXXXX" spellcheck="false">
+    <button id="go">Load embed</button>
+    <button id="clear">Clear</button>
+  </div>
+
+  <div class="panel">
+    <h2>2 · Host environment</h2>
+    <dl class="kv" id="host"></dl>
+  </div>
+
+  <div class="panel">
+    <h2>3 · The embed</h2>
+    <iframe id="f" title="Domo embed" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+  </div>
+
+  <div class="panel">
+    <h2>4 · What the app reported</h2>
+    <div id="status" class="sub">Nothing yet. The app posts its results out to this page; if this stays
+    empty the app never ran, which is itself the finding — check the browser console and network tab for
+    a 403 on <code>/domoapps/apps/v2/&lt;instance&gt;/preload</code>.</div>
+    <dl class="kv" id="appmeta"></dl>
+    <div class="scroll"><table id="t" hidden>
+      <thead><tr><th>collection</th><th>op</th><th>status</th><th>domo code</th><th>body</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </div>
+
+  <div class="panel">
+    <h2>5 · How to read it</h2>
+    <ol>
+      <li><b>403 with <code>DA0097 Resource not available</code></b> — the platform is deliberately
+        refusing AppDB because the app is embedded. Documented for public embed; no config fixes it.</li>
+      <li><b>403 with a bare <code>{"status":403,"toe":"…"}</code></b> — an access denial. Could be the
+        viewing identity lacking access to the app, or blocked cookies. Not diagnostic on its own.</li>
+      <li><b>404</b> — the collection does not exist in this instance's datastore.</li>
+      <li><b>Nothing at all in panel 4</b> — the app never loaded. Look for the preload 403.</li>
+      <li>Run it twice: once normally, once with third-party cookies blocked (Safari → Prevent
+        Cross-Site Tracking, or Chrome → block third-party cookies). A difference between the two runs
+        proves the cookie mechanism.</li>
+    </ol>
+  </div>
+</div>
+
+<script>
+(function () {
+  var qs = new URLSearchParams(location.search);
+  var input = document.getElementById('u');
+  var frame = document.getElementById('f');
+
+  function hostInfo() {
+    var dl = document.getElementById('host');
+    var rows = [
+      ['page origin', location.origin],
+      ['navigator.cookieEnabled', String(navigator.cookieEnabled)],
+      ['cookies visible here', String((document.cookie || '').split(';').filter(Boolean).length)],
+      ['user agent', navigator.userAgent]
+    ];
+    if (navigator.userAgentData && navigator.userAgentData.brands) {
+      rows.push(['brands', navigator.userAgentData.brands.map(function (b) { return b.brand + ' ' + b.version; }).join(', ')]);
+    }
+    dl.innerHTML = rows.map(function (r) {
+      return '<dt>' + r[0] + '</dt><dd><code>' + String(r[1]).replace(/</g, '&lt;') + '</code></dd>';
+    }).join('');
+  }
+
+  function load(url) {
+    if (!url) return;
+    input.value = url;
+    frame.src = url;
+    var next = location.pathname + '?embed=' + encodeURIComponent(url);
+    history.replaceState(null, '', next);
+  }
+
+  document.getElementById('go').onclick = function () { load(input.value.trim()); };
+  document.getElementById('clear').onclick = function () {
+    frame.removeAttribute('src'); input.value = '';
+    history.replaceState(null, '', location.pathname);
+  };
+  input.addEventListener('keydown', function (e) { if (e.key === 'Enter') load(input.value.trim()); });
+
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (!d || d.source !== 'appdb-probe') return;
+    document.getElementById('status').textContent =
+      'Reported from ' + d.origin + (d.done ? ' · probe complete' : ' · running…');
+    document.getElementById('appmeta').innerHTML = [
+      ['identity the app sees', d.who],
+      ['app origin', d.origin],
+      ['navigator.cookieEnabled (in app)', String(d.cookiesEnabled)],
+      ['cookies visible to app', String(d.cookieCount)]
+    ].map(function (r) {
+      return '<dt>' + r[0] + '</dt><dd><code>' + String(r[1]).replace(/</g, '&lt;') + '</code></dd>';
+    }).join('');
+    var t = document.getElementById('t');
+    var tb = t.querySelector('tbody');
+    tb.innerHTML = (d.rows || []).map(function (r) {
+      var cls = /^2/.test(r.status) ? 's2' : 's4';
+      return '<tr><td><code>' + r.collection + '</code></td><td>' + r.op +
+        '</td><td class="' + cls + '">' + r.status + '</td><td><code>' + (r.code || '-') +
+        '</code></td><td><code>' + String(r.body).slice(0, 120).replace(/</g, '&lt;') + '</code></td></tr>';
+    }).join('');
+    t.hidden = !(d.rows && d.rows.length);
+  });
+
+  hostInfo();
+  load(qs.get('embed') || '');
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,86 @@
+{
+  "name": "AppDB Perm Probe",
+  "version": "1.0.0",
+  "size": {
+    "width": 4,
+    "height": 4
+  },
+  "fileName": "manifest.json",
+  "datasetsMapping": [],
+  "collectionsMapping": [
+    {
+      "name": "probeNoPerms",
+      "schema": {
+        "columns": [
+          {
+            "name": "note",
+            "type": "STRING"
+          }
+        ]
+      }
+    },
+    {
+      "name": "probeFullPerms",
+      "schema": {
+        "columns": [
+          {
+            "name": "note",
+            "type": "STRING"
+          }
+        ]
+      },
+      "permissions": [
+        {
+          "role": "ADMIN",
+          "actions": [
+            "READ",
+            "CREATE_CONTENT",
+            "READ_CONTENT",
+            "UPDATE_CONTENT",
+            "DELETE_CONTENT"
+          ]
+        },
+        {
+          "role": "USER",
+          "actions": [
+            "READ",
+            "CREATE_CONTENT",
+            "READ_CONTENT",
+            "UPDATE_CONTENT",
+            "DELETE_CONTENT"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "probeOwnerOnly",
+      "schema": {
+        "columns": [
+          {
+            "name": "note",
+            "type": "STRING"
+          }
+        ]
+      },
+      "permissions": [
+        {
+          "role": "ADMIN",
+          "actions": [
+            "READ",
+            "CREATE_CONTENT",
+            "READ_CONTENT",
+            "UPDATE_CONTENT",
+            "DELETE_CONTENT"
+          ]
+        },
+        {
+          "role": "USER",
+          "actions": [
+            "READ"
+          ]
+        }
+      ]
+    }
+  ],
+  "id": "0ed078e2-00d8-46dc-9673-cf106226f66b"
+}
