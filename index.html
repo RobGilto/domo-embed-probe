@@ -55,13 +55,33 @@
   </div>
 
   <div class="panel">
+    <h2>1b · Programmatic (server-based) embed</h2>
+    <label for="eid">Embed ID (the code from Admin &gt; Domo Everywhere &gt; Embed, e.g. <code>r91rp</code>)</label>
+    <input id="eid" type="url" placeholder="r91rp" spellcheck="false">
+    <label for="etok" style="margin-top:8px">Embed token (short-lived, minted server-side with your OAuth client)</label>
+    <input id="etok" type="url" placeholder="eyJ0eXAiOiJKV1Qi…" spellcheck="false">
+    <label for="ekind" style="margin-top:8px">Content kind</label>
+    <select id="ekind" style="padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)">
+      <option value="cards">card</option>
+      <option value="pages">page / App Studio</option>
+    </select>
+    <button id="pgo">POST token into iframe</button>
+    <div class="sub" style="margin-top:6px">A private embed is not a URL you can GET. The host page must
+    <b>POST</b> the embed token to <code>https://public.domo.com/embed/{kind}/private/{embedId}</code> with the
+    iframe as the form target. That is what this does.</div>
+  </div>
+
+  <div class="panel">
     <h2>2 · Host environment</h2>
     <dl class="kv" id="host"></dl>
   </div>
 
   <div class="panel">
     <h2>3 · The embed</h2>
-    <iframe id="f" title="Domo embed" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+    <iframe id="f" name="domoframe" title="Domo embed" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+    <form id="pform" method="post" target="domoframe" style="display:none">
+      <input type="hidden" name="embedToken" id="embedTokenField">
+    </form>
   </div>
 
   <div class="panel">
@@ -166,6 +186,26 @@
   }
 
   document.getElementById('go').onclick = function () { load(extractUrl(input.value)); };
+  document.getElementById('pgo').onclick = function () {
+    var id = document.getElementById('eid').value.trim();
+    var tok = document.getElementById('etok').value.trim();
+    var kind = document.getElementById('ekind').value;
+    if (!id || !tok) { log('need both an embed ID and a token'); return; }
+    reported = false;
+    var form = document.getElementById('pform');
+    form.action = 'https://public.domo.com/embed/' + kind + '/private/' + id;
+    document.getElementById('embedTokenField').value = tok;
+    log('POSTing embed token to ' + form.action);
+    verdict('v-wait', 'Private embed POSTed. The app has up to 25 seconds to report…');
+    form.submit();
+    setTimeout(function () {
+      if (!reported) {
+        verdict('v-bad', 'APP NEVER REPORTED — the app did not run inside this private embed.');
+        log('no report after 25s. Check the token has not expired, and look for a 403 on the app assets.');
+      }
+    }, 25000);
+  };
+
   document.getElementById('copy').onclick = function () {
     var txt = document.getElementById('verdict').textContent + '\n' +
       document.getElementById('identity').textContent + '\n' +
