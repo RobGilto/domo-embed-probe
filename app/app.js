@@ -65,7 +65,8 @@ suite('probeNoPerms')
       };
     });
     try {
-      parent.postMessage({
+      var target = window.top || parent;
+      target.postMessage({
         source: 'appdb-probe',
         who: document.getElementById('who').textContent,
         origin: location.origin,
@@ -74,6 +75,7 @@ suite('probeNoPerms')
         rows: rows,
         done: !!document.getElementById('done')
       }, '*');
+      if (parent !== target) { try { parent.postMessage({source:'appdb-probe-relay'}, '*'); } catch(e){} }
     } catch (e) {}
   }
   setInterval(report, 1500);
