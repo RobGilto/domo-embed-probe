@@ -29,6 +29,14 @@
   .note{color:var(--warn)}
   .scroll{overflow-x:auto}
   ol{margin:0;padding-left:20px}li{margin-bottom:4px}
+  .verdict{font-size:16px;font-weight:600;padding:12px;border-radius:6px;border:1px solid var(--line)}
+  .v-wait{color:var(--mut)}
+  .v-ok{color:var(--ok);border-color:var(--ok)}
+  .v-bad{color:var(--bad);border-color:var(--bad)}
+  .v-warn{color:var(--warn);border-color:var(--warn)}
+  .idline{margin-top:8px;font:12px ui-monospace,Menlo,monospace;color:var(--mut)}
+  .log{margin:0;max-height:200px;overflow:auto;font:12px ui-monospace,Menlo,monospace;
+       background:var(--head);border:1px solid var(--line);border-radius:6px;padding:8px;white-space:pre-wrap}
 </style>
 </head>
 <body>
@@ -57,7 +65,19 @@
   </div>
 
   <div class="panel">
-    <h2>4 · What the app reported</h2>
+    <h2>4 · Verdict</h2>
+    <div id="verdict" class="verdict v-wait">Waiting for the app to report…</div>
+    <div id="identity" class="idline"></div>
+  </div>
+
+  <div class="panel">
+    <h2>5 · Live event log</h2>
+    <pre id="log" class="log"></pre>
+  </div>
+
+  <div class="panel">
+    <h2>6 · What the app reported</h2>
+    <button id="copy">Copy results</button>
     <div id="status" class="sub">Nothing yet. The app posts its results out to this page; if this stays
     empty the app never ran, which is itself the finding — check the browser console and network tab for
     a 403 on <code>/domoapps/apps/v2/&lt;instance&gt;/preload</code>.</div>
@@ -69,7 +89,7 @@
   </div>
 
   <div class="panel">
-    <h2>5 · How to read it</h2>
+    <h2>7 · How to read it</h2>
     <ol>
       <li><b>403 with <code>DA0097 Resource not available</code></b> — the platform is deliberately
         refusing AppDB because the app is embedded. Documented for public embed; no config fixes it.</li>
@@ -106,26 +126,89 @@
     }).join('');
   }
 
+  function log(msg) {
+    var el = document.getElementById('log');
+    var t = new Date().toISOString().slice(11, 19);
+    el.textContent += '[' + t + '] ' + msg + '\n';
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function verdict(cls, text) {
+    var v = document.getElementById('verdict');
+    v.className = 'verdict ' + cls;
+    v.textContent = text;
+  }
+
+  // Accept a pasted <iframe ...> tag as well as a bare URL.
+  function extractUrl(raw) {
+    if (!raw) return '';
+    var m = raw.match(/src\s*=\s*["']([^"']+)["']/i);
+    return (m ? m[1] : raw).trim();
+  }
+
+  var reported = false;
   function load(url) {
     if (!url) return;
+    reported = false;
     input.value = url;
     frame.src = url;
     var next = location.pathname + '?embed=' + encodeURIComponent(url);
     history.replaceState(null, '', next);
+    log('loading embed: ' + url);
+    verdict('v-wait', 'Embed loading. The app has up to 25 seconds to report…');
+    setTimeout(function () {
+      if (!reported) {
+        verdict('v-bad', 'APP NEVER REPORTED — the app did not run inside this embed.');
+        log('no report after 25s. Open DevTools > Network and look for a 403 on ' +
+            '/domoapps/apps/v2/<instance>/preload, or a blocked cookie.');
+      }
+    }, 25000);
   }
 
-  document.getElementById('go').onclick = function () { load(input.value.trim()); };
+  document.getElementById('go').onclick = function () { load(extractUrl(input.value)); };
+  document.getElementById('copy').onclick = function () {
+    var txt = document.getElementById('verdict').textContent + '\n' +
+      document.getElementById('identity').textContent + '\n' +
+      [].slice.call(document.querySelectorAll('#t tbody tr')).map(function (tr) {
+        return [].slice.call(tr.children).map(function (td) { return td.innerText.trim(); }).join(' | ');
+      }).join('\n') + '\n---\n' + document.getElementById('log').textContent;
+    navigator.clipboard.writeText(txt).then(function () { log('results copied to clipboard'); },
+      function () { log('clipboard blocked — select the text manually'); });
+  };
   document.getElementById('clear').onclick = function () {
     frame.removeAttribute('src'); input.value = '';
     history.replaceState(null, '', location.pathname);
   };
-  input.addEventListener('keydown', function (e) { if (e.key === 'Enter') load(input.value.trim()); });
+  input.addEventListener('keydown', function (e) { if (e.key === 'Enter') load(extractUrl(input.value)); });
 
   window.addEventListener('message', function (e) {
     var d = e.data;
     if (!d || d.source !== 'appdb-probe') return;
+    if (!reported) { reported = true; log('first report received from ' + d.origin); }
     document.getElementById('status').textContent =
       'Reported from ' + d.origin + (d.done ? ' · probe complete' : ' · running…');
+
+    var rows = d.rows || [];
+    var appdb = rows.filter(function (r) { return !/DoesNotExist/i.test(r.collection); });
+    var ok = appdb.filter(function (r) { return /^2/.test(r.status); }).length;
+    var denied = appdb.filter(function (r) { return r.status === '403'; }).length;
+    var da0097 = rows.some(function (r) { return /DA0097/.test(r.code || ''); });
+
+    document.getElementById('identity').textContent =
+      'The app is running as: ' + (d.who || 'unknown') + '   ·   cookies visible to app: ' + d.cookieCount;
+
+    if (da0097) {
+      verdict('v-bad', 'BLOCKED BY DESIGN — DA0097. The platform is refusing AppDB because the app is embedded.');
+    } else if (denied > 0 && ok === 0) {
+      verdict('v-bad', 'ALL AppDB CALLS DENIED (403) — ' + denied + ' of ' + appdb.length + '. An access denial, not a DA0097 block.');
+    } else if (denied > 0) {
+      verdict('v-warn', 'MIXED — ' + ok + ' succeeded, ' + denied + ' denied. Compare which collections differ.');
+    } else if (ok > 0 && d.done) {
+      verdict('v-ok', 'WORKING — all ' + ok + ' AppDB calls succeeded inside this embed.');
+    } else if (ok > 0) {
+      verdict('v-wait', ok + ' calls succeeded so far, still running…');
+    }
+    if (d.done) log('probe complete: ' + ok + ' ok, ' + denied + ' denied, identity ' + (d.who || '?'));
     document.getElementById('appmeta').innerHTML = [
       ['identity the app sees', d.who],
       ['app origin', d.origin],
